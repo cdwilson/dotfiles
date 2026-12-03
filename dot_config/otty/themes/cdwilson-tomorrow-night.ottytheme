@@ -28,3 +28,6 @@ accent = "#81A2BE"
 [panel]
 surface = "#27292B"
 border = "#3B3D3F"
+
+[tab]
+icon-style = "orb"

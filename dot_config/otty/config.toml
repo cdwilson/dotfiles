@@ -40,4 +40,6 @@ privilege-sound-shell = false
 
 on-launch = "new_window"
 
-shell-integration-disabled-shells = ["bash"]
+# shell-integration-disabled-shells = ["bash"] (reset to default)
+
+autocomplete-tab-resolve-path = true
