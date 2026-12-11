@@ -208,6 +208,13 @@ There is no MacPorts port for Ghostty. On Intel Macs, download the universal DMG
 > [!TIP]
 > To [configure Ghostty](https://ghostty.org/docs/config), add your changes to [`dot_config/ghostty/config.tmpl`](dot_config/ghostty/config.tmpl). On macOS, the template launches the MacPorts bash when `/opt/local/bin/bash` exists and the Homebrew bash otherwise.
 
+#### Rex Setup
+
+[Rex](https://www.superlogical.com/rex/) is a terminal multiplexer with a native macOS app that renders terminals with Ghostty's engine.
+
+> [!TIP]
+> Rex keeps its appearance settings (theme, font, cursor, shell) in the Rex.app preferences rather than in `~/.config/rex/init.lua`, so [`run_after_configure-rex.sh.tmpl`](run_after_configure-rex.sh.tmpl) applies them through Rex's action API to match the Ghostty config above, importing [`cdwilson-tomorrow-night`](dot_config/ghostty/themes/cdwilson-tomorrow-night) as a Rex theme. The script needs Rex.app running with **Remote Control** turned on (Rex > Settings > General); until then `chezmoi apply` prints a reminder and tries again next time.
+
 #### `uv` Setup
 
 [uv](https://github.com/astral-sh/uv) is an extremely fast Python package and project manager, written in Rust.

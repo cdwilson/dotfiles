@@ -1,0 +1,121 @@
+{{- if eq .chezmoi.os "darwin" -}}
+#!/bin/bash
+# SPDX-FileCopyrightText: Chris Wilson <christopher.david.wilson@gmail.com>
+#
+# SPDX-License-Identifier: MIT
+
+# Configure Rex (https://www.superlogical.com/rex/) to look like Ghostty.
+#
+# Rex's appearance settings (theme, font, cursor, shell) live in Rex.app's
+# preferences rather than in ~/.config/rex/init.lua, so this script applies
+# them through Rex's action API (`rex do client.setting.*`). The Ghostty theme
+# file is imported as-is; Rex reads Ghostty's theme format natively.
+#
+# Requirements: Rex.app must be running with Remote Control turned on
+# (Rex > Settings > General > Remote Control). When it isn't, the script
+# prints a reminder and exits successfully; it retries on the next
+# `chezmoi apply` until the settings have been applied once. After that it
+# only runs again when this script or the theme file changes.
+set -euo pipefail
+
+THEME_FILE="${HOME}/.config/ghostty/themes/cdwilson-tomorrow-night"
+STATE_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/chezmoi"
+STATE_FILE="${STATE_DIR}/rex-settings.sha256"
+
+# Settings mirrored from dot_config/ghostty/config.tmpl.
+FONT_FAMILY="Monaspace Neon"
+FONT_SIZE=14
+LINE_HEIGHT=20            # Ghostty: adjust-cell-height = 20%
+CURSOR_STYLE=bar          # Ghostty: cursor-style = bar
+FALLBACK_FONTS="Symbols Nerd Font"
+{{- /* Same shell selection as dot_config/ghostty/config.tmpl: prefer the
+       MacPorts bash when MacPorts is installed, otherwise the Homebrew bash
+       for this architecture. */}}
+{{- if stat "/opt/local/bin/bash" }}
+SHELL_COMMAND="/opt/local/bin/bash --login"
+{{- else if eq .chezmoi.arch "arm64" }}
+SHELL_COMMAND="/opt/homebrew/bin/bash --login"
+{{- else }}
+SHELL_COMMAND="/usr/local/bin/bash --login"
+{{- end }}
+
+note() { printf 'configure-rex: %s\n' "$*" >&2; }
+
+# Rex only puts `rex` on PATH in the terminals it opens itself, so `chezmoi
+# apply` run from any other terminal won't find it there. Fall back to the
+# places Rex.app itself looks: ~/.local/bin/rex, then the CLI bundled in the app.
+REX_BUNDLED="Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
+REX=""
+for candidate in \
+    "$(command -v rex 2>/dev/null || true)" \
+    "${HOME}/.local/bin/rex" \
+    "/Applications/${REX_BUNDLED}" \
+    "${HOME}/Applications/${REX_BUNDLED}"; do
+    if [[ -n "${candidate}" && -x "${candidate}" ]]; then
+        REX=${candidate}
+        break
+    fi
+done
+if [[ -z "${REX}" ]]; then
+    note "rex is not installed; skipping Rex settings."
+    exit 0
+fi
+if [[ ! -f "${THEME_FILE}" ]]; then
+    note "theme file ${THEME_FILE} is missing; skipping Rex settings."
+    exit 0
+fi
+
+# Desired state = this rendered script + the theme file. Skip when unchanged
+# since the last successful run.
+WANT=$(cat "$0" "${THEME_FILE}" | shasum -a 256 | cut -d' ' -f1)
+HAVE=$(cat "${STATE_FILE}" 2>/dev/null || true)
+if [[ "${HAVE}" == "${WANT}" ]]; then
+    exit 0
+fi
+
+# Find the Rex.app client (the GUI) on the local server.
+APP_CLIENT=$("${REX}" client ls --json 2>/dev/null | python3 -I -c '
+import json, sys
+for c in json.load(sys.stdin).get("clients", []):
+    if c.get("info", {}).get("kind") == "app":
+        print(c["client_id"])
+        break
+' 2>/dev/null || true)
+if [[ -z "${APP_CLIENT}" ]]; then
+    note "Rex.app is not running; open it and re-run 'chezmoi apply'."
+    exit 0
+fi
+
+# shellcheck disable=SC1010  # "do" is a rex subcommand
+rexdo() { "${REX}" -C "${APP_CLIENT}" do "$@" >/dev/null; }
+
+# Probe once so a disabled Remote Control gives a clear message.
+# shellcheck disable=SC1010
+if ! ERR=$("${REX}" -C "${APP_CLIENT}" do client.setting.terminal.cursor.style value="${CURSOR_STYLE}" 2>&1 >/dev/null); then
+    note "${ERR}"
+    note "Could not apply Rex settings. Turn on Remote Control in Rex > Settings > General, then re-run 'chezmoi apply'."
+    exit 0
+fi
+
+# --- Theme ------------------------------------------------------------------
+# Importing the theme also selects it as Rex's dark theme. Rex only accepts a
+# light theme for its light appearance, so this dark-only theme can't be used
+# there; instead pin Rex to its dark appearance so the theme (and matching
+# window chrome) is used in both light and dark mode, like Ghostty.
+rexdo client.theme.import path="${THEME_FILE}"
+rexdo client.setting.interface.appearance.scheme value=dark
+
+# --- Terminal ----------------------------------------------------------------
+rexdo client.setting.terminal.typography.font value="${FONT_FAMILY}"
+rexdo client.setting.terminal.typography.size value="${FONT_SIZE}"
+rexdo client.setting.terminal.typography.line_height value="${LINE_HEIGHT}"
+rexdo client.setting.terminal.advanced_fonts.fallback_fonts value="${FALLBACK_FONTS}"
+rexdo client.setting.terminal.cursor.style value="${CURSOR_STYLE}"
+rexdo client.setting.terminal.selection.foreground value=theme
+rexdo client.setting.terminal.selection.background value=theme
+rexdo client.setting.terminal.shell.command value="${SHELL_COMMAND}"
+
+mkdir -p "${STATE_DIR}"
+printf '%s\n' "${WANT}" > "${STATE_FILE}"
+note "applied Rex settings."
+{{- end -}}
